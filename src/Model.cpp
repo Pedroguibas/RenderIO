@@ -6,7 +6,10 @@
 #include <assimp/postprocess.h>
 #include <glm/glm.hpp>
 #include <stdexcept>
+#include <iostream>
 #include <stb_image.h>
+
+std::optional<GLuint> Model::boneBufferSSBO = std::nullopt;
 
 Model::Model(std::vector<Mesh> meshes) : meshes(std::move(meshes)) {
   ModelNode root("root");
@@ -20,6 +23,13 @@ Model::Model(std::vector<Mesh> meshes) : meshes(std::move(meshes)) {
 
   nodes.push_back(root);
   computeBounds();
+  if (!Model::boneBufferSSBO.has_value()) {
+    GLuint id;
+    glGenBuffers(1, &id);
+    Model::boneBufferSSBO = id;
+  }
+
+  linkBones(rootNode);
 }
 
 Model::Model(
@@ -37,7 +47,17 @@ std::vector<Mesh> &Model::getMeshes() noexcept {
 }
 
 void Model::draw(Shader &shader) {
-  drawNode(rootNode, shader, getTransformMatrix());
+  if (bonesMap.size() > 0) {
+
+    const glm::mat4 instance = getTransformMatrix();
+    shader.setMat4("model", instance);
+    glFrontFace(glm::determinant(glm::mat3(instance)) < 0.0f ? GL_CW : GL_CCW);
+
+    uploadBones();
+    drawNodeWithBones(rootNode, shader);
+  } else {
+    drawNode(rootNode, shader, getTransformMatrix());
+  }
 }
 
 void Model::loadModel(
@@ -68,6 +88,12 @@ void Model::loadModel(
   processMaterials(scene);
 
   computeBounds();
+  if (!Model::boneBufferSSBO.has_value()) {
+    GLuint id;
+    glGenBuffers(1, &id);
+    Model::boneBufferSSBO = id;
+  }
+  linkBones(rootNode);
 }
 
 NodeId Model::processNode(
@@ -89,7 +115,7 @@ NodeId Model::processNode(
     const aiMesh *mesh = scene->mMeshes[meshIndex];
 
     modelNode.pushMeshIndice(meshes.size());
-    meshes.push_back(processMesh(mesh, scene));
+    meshes.push_back(processMesh(mesh));
   }
 
   nodes.push_back(modelNode);
@@ -105,7 +131,19 @@ NodeId Model::processNode(
   return id;
 }
 
-Mesh Model::processMesh(const aiMesh *mesh, const aiScene *scene) {
+Mesh Model::processMesh(const aiMesh *mesh) {
+  std::vector<glm::ivec4> vBoneIds;
+  std::vector<glm::vec4> vBoneWeights;
+
+  if (mesh->HasBones())
+    processBones(mesh, vBoneIds, vBoneWeights);
+
+  for (auto &w : vBoneWeights) {
+    float sum = w.x + w.y + w.z + w.w;
+    if (sum > 0.0f)
+      w /= sum;
+  }
+
   std::vector<Vertex> vertices;
   std::vector<unsigned int> indices;
 
@@ -117,6 +155,11 @@ Mesh Model::processMesh(const aiMesh *mesh, const aiScene *scene) {
         mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z
       )
     );
+
+    if (mesh->HasVertexColors(0)) {
+      const aiColor4D &c = mesh->mColors[0][i];
+      vertex.setColor(glm::vec4(c.r, c.g, c.b, c.a));
+    }
 
     if (mesh->HasNormals()) {
       vertex.setNormal(
@@ -140,10 +183,15 @@ Mesh Model::processMesh(const aiMesh *mesh, const aiScene *scene) {
       vertex.setTangent(glm::vec4(T.x, T.y, T.z, w));
     }
 
+    if (mesh->HasBones()) {
+      vertex.setBones(vBoneIds[i]);
+      vertex.setBoneWeights(vBoneWeights[i]);
+    }
+
     vertices.push_back(vertex);
   }
 
-  indices.reserve(mesh->mNumFaces);
+  indices.reserve(mesh->mNumFaces * 3);
   for (unsigned int i = 0; i < mesh->mNumFaces; i++) {
     const aiFace &face = mesh->mFaces[i];
 
@@ -152,9 +200,81 @@ Mesh Model::processMesh(const aiMesh *mesh, const aiScene *scene) {
     }
   }
 
-  Material material = Material::createPhong({});
-
   return Mesh(std::move(vertices), std::move(indices), mesh->mMaterialIndex);
+}
+
+void Model::processBones(
+  const aiMesh *mesh,
+  std::vector<glm::ivec4> &vBoneIds,
+  std::vector<glm::vec4> &vBoneWeights
+) {
+  vBoneIds.assign(mesh->mNumVertices, glm::ivec4(0));
+  vBoneWeights.assign(mesh->mNumVertices, glm::vec4(0.0f));
+
+  for (unsigned b = 0; b < mesh->mNumBones; b++) {
+    aiBone *bone = mesh->mBones[b];
+    std::string name = bone->mName.C_Str();
+
+    int boneId;
+    auto it = bonesMap.find(name);
+    if (it == bonesMap.end()) {
+      boneId = static_cast<int>(bonesMap.size());
+      bonesMap[name] = {boneId, toGlmMat4(bone->mOffsetMatrix)};
+    } else {
+      boneId = it->second.id;
+    }
+
+    for (unsigned w = 0; w < bone->mNumWeights; w++) {
+      unsigned vId = bone->mWeights[w].mVertexId;
+      float weight = bone->mWeights[w].mWeight;
+
+      for (int slot = 0; slot < 4; slot++) {
+        if (vBoneWeights[vId][slot] == 0.0f) {
+          vBoneWeights[vId][slot] = weight;
+          vBoneIds[vId][slot] = boneId;
+          break;
+        }
+      }
+    }
+  }
+}
+
+void Model::linkBones(NodeId nodeId) {
+  ModelNode &node = nodes[nodeId];
+  auto it = bonesMap.find(node.getName());
+  node.setBoneId(it != bonesMap.end() ? it->second.id : -1);
+
+  for (auto child : node.getChildren())
+    linkBones(child);
+}
+
+void Model::updateBones(
+  NodeId nodeId,
+  std::vector<glm::mat4> &transforms,
+  const glm::mat4 &parentTransform
+) {
+  auto &node = nodes[nodeId];
+  int boneId = node.getBoneId();
+  glm::mat4 worldTransform = parentTransform * node.getMatrix();
+  if (boneId > -1)
+    transforms[boneId] = worldTransform * bonesMap[node.getName()].offset;
+
+  for (NodeId child : node.getChildren())
+    updateBones(child, transforms, worldTransform);
+}
+
+void Model::uploadBones() {
+  std::vector<glm::mat4> transforms(bonesMap.size(), glm::mat4{1.0f});
+  updateBones(rootNode, transforms);
+
+  glBindBuffer(GL_SHADER_STORAGE_BUFFER, Model::boneBufferSSBO.value());
+  glBufferData(
+    GL_SHADER_STORAGE_BUFFER,
+    transforms.size() * sizeof(glm::mat4),
+    transforms.data(),
+    GL_DYNAMIC_DRAW
+  );
+  glBindBufferBase(GL_SHADER_STORAGE_BUFFER, 0, Model::boneBufferSSBO.value());
 }
 
 void Model::drawNode(
@@ -185,6 +305,28 @@ void Model::drawNode(
 
   for (const auto &n : node.getChildren())
     drawNode(n, shader, worldTransform, lastUsedMaterialIndex);
+}
+
+void Model::drawNodeWithBones(
+  const NodeId &nodeId,
+  Shader &shader,
+  std::optional<unsigned int> lastUsedMaterialIndex
+) {
+  ModelNode node = nodes[nodeId];
+  for (auto idx : node.getMeshIndices()) {
+    const unsigned int materialIndex = meshes[idx].getMaterialIndex();
+    if (!lastUsedMaterialIndex || materialIndex != *lastUsedMaterialIndex) {
+      materials[materialIndex].use(shader);
+      lastUsedMaterialIndex = materialIndex;
+    }
+
+    meshes[idx].draw();
+  }
+
+  glFrontFace(GL_CCW);
+
+  for (const auto &n : node.getChildren())
+    drawNodeWithBones(n, shader, lastUsedMaterialIndex);
 }
 
 glm::mat4 Model::toGlmMat4(const aiMatrix4x4t<float> &m) {

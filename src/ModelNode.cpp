@@ -49,6 +49,13 @@ void ModelNode::setParent(const std::optional<NodeId> &parent) noexcept {
   this->parent = parent;
 }
 
+int ModelNode::getBoneId() const noexcept {
+  return boneId;
+}
+void ModelNode::setBoneId(const int id) noexcept {
+  boneId = id;
+}
+
 void ModelNode::translate(const glm::vec3 &offset) {
   transform.translation += offset;
 }

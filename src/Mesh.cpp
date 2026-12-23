@@ -28,16 +28,22 @@ Mesh::Mesh(
 
   const Vertex &first = vertices.front();
 
+  std::vector<VertexGPU> vertexes{};
+
+  vertexes.reserve(vertices.size());
   for (const Vertex &vertex : vertices) {
     if (
       vertex.hasColor() != first.hasColor() ||
       vertex.hasUv() != first.hasUv() ||
       vertex.hasNormal() != first.hasNormal() ||
-      vertex.hasTangent() != first.hasTangent()
+      vertex.hasTangent() != first.hasTangent() ||
+      vertex.hasBones() != first.hasBones()
     ) {
       throw std::invalid_argument(
         "All mesh vertices must have the same layout"
       );
+    } else {
+      vertexes.emplace_back(vertex.toGpu());
     }
   }
 
@@ -51,39 +57,44 @@ Mesh::Mesh(
   glBindBuffer(GL_ARRAY_BUFFER, VBO);
   glBindBuffer(GL_ELEMENT_ARRAY_BUFFER, EBO);
 
-  const vector<float> vertexes = Vertex::flatten(vertices);
-
   glBufferData(
     GL_ARRAY_BUFFER,
-    vertexes.size() * sizeof(float),
+    vertexes.size() * sizeof(VertexGPU),
     vertexes.data(),
     GL_STATIC_DRAW
   );
 
-  GLsizei stride = (vertexes.size() / vertices.size()) * sizeof(float);
+  GLsizei stride = sizeof(VertexGPU);
 
-  int offset = 3;
-  addAttribute(0, 3, GL_FALSE, stride, (void *)0);
+  addAttribute(
+    0, 3, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(VertexGPU, position)
+  );
 
-  if (vertices.at(0).hasColor()) {
-    addAttribute(1, 4, GL_FALSE, stride, (void *)(offset * sizeof(float)));
-    offset += 4;
-  }
+  addAttribute(
+    1, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(VertexGPU, color)
+  );
 
-  if (vertices.at(0).hasUv()) {
-    addAttribute(2, 2, GL_FALSE, stride, (void *)(offset * sizeof(float)));
-    offset += 2;
-  }
+  addAttribute(
+    2, 2, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(VertexGPU, uv)
+  );
 
-  if (vertices.at(0).hasNormal()) {
-    addAttribute(3, 3, GL_FALSE, stride, (void *)(offset * sizeof(float)));
-    offset += 3;
-  }
+  addAttribute(
+    3, 3, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(VertexGPU, normal)
+  );
 
-  if (vertices.at(0).hasTangent()) {
-    addAttribute(4, 3, GL_FALSE, stride, (void *)(offset * sizeof(float)));
-    offset += 3;
-  }
+  addAttribute(
+    4, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(VertexGPU, tangent)
+  );
+
+  glEnableVertexAttribArray(5);
+  glVertexAttribIPointer(
+    5, 4, GL_INT, stride, (void *)offsetof(VertexGPU, bones)
+  );
+  addAttribute(
+    6, 4, GL_FLOAT, GL_FALSE, stride, (void *)offsetof(VertexGPU, boneWeights)
+  );
+
+  hasBones = first.hasBones();
 
   glBufferData(
     GL_ELEMENT_ARRAY_BUFFER,
@@ -91,6 +102,8 @@ Mesh::Mesh(
     indices.data(),
     GL_STATIC_DRAW
   );
+
+  glBindVertexArray(0);
 }
 Mesh::~Mesh() {
   glDeleteVertexArrays(1, &VAO);
@@ -109,11 +122,12 @@ void Mesh::setMaterialIndex(unsigned int idx) {
 void Mesh::addAttribute(
   GLuint index,
   GLuint size,
+  GLenum type,
   GLboolean normalized,
   GLsizei stride,
   const void *pointer
 ) {
-  glVertexAttribPointer(index, size, GL_FLOAT, normalized, stride, pointer);
+  glVertexAttribPointer(index, size, type, normalized, stride, pointer);
   glEnableVertexAttribArray(index);
 }
 

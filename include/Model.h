@@ -14,6 +14,7 @@
 #include <glm/glm.hpp>
 #include <unordered_map>
 #include <memory>
+#include <optional>
 
 enum class MaterialImportMode { Auto, PBR, Phong };
 
@@ -21,6 +22,11 @@ struct Boundries {
     glm::vec3 min{0.0f};
     glm::vec3 max{0.0f};
     glm::vec3 pivotOffset{0.0f};
+};
+
+struct Bone {
+    int id;
+    glm::mat4 offset{0.0f};
 };
 
 class Model {
@@ -35,6 +41,9 @@ class Model {
     NodeId rootNode;
     Transform transform;
     Boundries bounds = {};
+    static std::optional<GLuint> boneBufferSSBO;
+
+    std::unordered_map<std::string, Bone> bonesMap;
 
   public:
     Model(std::vector<Mesh> meshes);
@@ -81,7 +90,19 @@ class Model {
       const aiScene *scene,
       std::optional<NodeId> parent = std::nullopt
     );
-    Mesh processMesh(const aiMesh *mesh, const aiScene *scene);
+    Mesh processMesh(const aiMesh *mesh);
+    void processBones(
+      const aiMesh *mesh,
+      std::vector<glm::ivec4> &vBoneIds,
+      std::vector<glm::vec4> &vBoneWeights
+    );
+    void uploadBones();
+    void updateBones(
+      NodeId node,
+      std::vector<glm::mat4> &transforms,
+      const glm::mat4 &parentTransform = glm::mat4(1.0f)
+    );
+    void linkBones(NodeId nodeId);
 
     void processMaterials(
       const aiScene *scene,
@@ -125,6 +146,11 @@ class Model {
       const NodeId &nodeId,
       Shader &shader,
       const glm::mat4 &parentTransform = glm::mat4{1.0f},
+      std::optional<unsigned int> lastUsedMaterialIndex = std::nullopt
+    );
+    void drawNodeWithBones(
+      const NodeId &nodeId,
+      Shader &shader,
       std::optional<unsigned int> lastUsedMaterialIndex = std::nullopt
     );
     static glm::mat4 toGlmMat4(const aiMatrix4x4t<float> &m);
