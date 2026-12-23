@@ -15,10 +15,12 @@ class Mesh {
     vector<Vertex> vertices;
     vector<unsigned int> indices;
     GLsizei indiceCount;
+    bool hasBones = false;
 
     void addAttribute(
       GLuint index,
       GLuint size,
+      GLenum type,
       GLboolean normalized,
       GLsizei stride,
       const void *pointer

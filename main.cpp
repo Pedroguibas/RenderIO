@@ -72,9 +72,15 @@ int main() {
 
   glClearColor(0.5f, 0.7f, 1.0f, 1.0f);
 
-  Shader *shader;
+  Shader *shader, *skinninglessShader;
   try {
     shader = Shader::create(
+      "shaders/basicPbr.vert",
+      "shaders/basicPbr.frag",
+      {"HAS_UV", "HAS_NORMAL", "HAS_SKINNING"}
+    );
+
+    skinninglessShader = Shader::create(
       "shaders/basicPbr.vert", "shaders/basicPbr.frag", {"HAS_UV", "HAS_NORMAL"}
     );
   } catch (const std::exception &e) {
@@ -169,19 +175,18 @@ int main() {
     {0, 1, 2, 2, 1, 3}
   );
 
-  // Model miku("models/miku/scene.gltf");
   Model miku("models/miku_v6/source/miku.gltf");
-  miku.scale(glm::vec3{3.0});
-  // miku.rotateX(glm::radians(90.0f));
+  // Model miku("models/cyberpunk_character/scene.gltf");
+  // miku.scale(glm::vec3{-3.0});
+  // miku.rotateX(glm::radians(270.0f));
   auto bounds = miku.getBounds();
-  float halfHeight = (bounds.max.z - bounds.min.z) * 0.5f;
+  float halfHeight = (bounds.max.x - bounds.min.x) * 0.5f;
 
   miku.translate(
-    glm::vec3{0.0f, halfHeight * miku.getTransform().scale.z, 0.0f}
+    glm::vec3{0.0f, halfHeight * miku.getTransform().scale.x, 0.0f}
   );
 
-  // auto &node = miku.getNode("Object_14");
-  // node.scale(glm::vec3{5.0f});
+  auto &node = miku.getNode("j_ude_l_wj_07");
 
   float deltaTime = glfwGetTime();
 
@@ -217,6 +222,9 @@ int main() {
   mouseInputs.hideCursor();
 
   float lastTick = glfwGetTime();
+  float rotation = 0;
+  bool foldingArm = true;
+  float foldingSpeed = 1;
   int w_width, w_height;
   while (!glfwWindowShouldClose(window)) {
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
@@ -224,27 +232,37 @@ int main() {
     deltaTime = currentTick - lastTick;
     lastTick = currentTick;
 
+    if (foldingArm) {
+      rotation -= foldingSpeed;
+      node.rotateZ(glm::radians(-foldingSpeed));
+      if (rotation <= -90)
+        foldingArm = false;
+    } else {
+      rotation += foldingSpeed;
+      node.rotateZ(glm::radians(foldingSpeed));
+      if (rotation >= 0)
+        foldingArm = true;
+    }
+
     glfwPollEvents();
     inputs.handleInputs();
     mouseInputs.handleInputs();
     glfwGetWindowSize(window, &w_width, &w_height);
 
-    shader->use();
-
     glm::mat4 model(1.0f);
     mat4 view = cam.getView();
     mat4 perspective = cam.getPerspective((float)w_width / (float)w_height);
 
-    shader->setMat4("model", model);
-    shader->setMat4("view", view);
-    shader->setMat4("perspective", perspective);
-    shader->setFloat("ambientStrength", 0.25f);
-    shader->setVec3("cameraPos", cam.getPosition());
-    light.upload(*shader, "light");
-    pLight.upload(*shader, "pLight");
-    sLight.upload(*shader, "sLight");
-
-    pbrGround.use(*shader);
+    skinninglessShader->use();
+    skinninglessShader->setMat4("model", model);
+    skinninglessShader->setMat4("view", view);
+    skinninglessShader->setMat4("perspective", perspective);
+    skinninglessShader->setFloat("ambientStrength", 0.25f);
+    skinninglessShader->setVec3("cameraPos", cam.getPosition());
+    light.upload(*skinninglessShader, "light");
+    pLight.upload(*skinninglessShader, "pLight");
+    sLight.upload(*skinninglessShader, "sLight");
+    pbrGround.use(*skinninglessShader);
     floor.draw();
 
     // model = glm::translate(glm::mat4(1.0f), {-1.0f, 0.5f, 0.0f});
@@ -256,6 +274,14 @@ int main() {
     // lamp.draw(*shader);
 
     // shader->setMat4("model", model);
+    shader->use();
+    shader->setMat4("view", view);
+    shader->setMat4("perspective", perspective);
+    shader->setFloat("ambientStrength", 0.25f);
+    shader->setVec3("cameraPos", cam.getPosition());
+    light.upload(*shader, "light");
+    pLight.upload(*shader, "pLight");
+    sLight.upload(*shader, "sLight");
     miku.draw(*shader);
 
     glfwSwapBuffers(window);

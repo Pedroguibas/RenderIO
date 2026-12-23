@@ -9,7 +9,7 @@
 using NodeId = uint32_t;
 
 struct Transform {
-    glm::vec3 translation{1.0f};
+    glm::vec3 translation{0.0f};
     glm::quat rotation{1.0f, 0.0f, 0.0f, 0.0f};
     glm::vec3 scale{1.0f};
 };
@@ -24,6 +24,7 @@ class ModelNode {
     std::optional<NodeId> parent;
     std::vector<size_t> meshIndices;
     std::vector<NodeId> children;
+    int boneId;
 
   public:
     ModelNode(
@@ -48,6 +49,9 @@ class ModelNode {
 
     const std::optional<NodeId> &getParent() const noexcept;
     void setParent(const std::optional<NodeId> &parent) noexcept;
+
+    int getBoneId() const noexcept;
+    void setBoneId(const int id) noexcept;
 
     void translate(const glm::vec3 &offset);
     void rotateX(float rad);

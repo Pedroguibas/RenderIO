@@ -4,17 +4,20 @@
 
 Vertex::Vertex(
   const glm::vec3 &position,
-  const optional<glm::vec4> &color,
-  const optional<glm::vec2> &uv,
-  const optional<glm::vec3> &normal,
-  const std::optional<glm::vec4> &tangent
+  const std::optional<glm::vec4> &color,
+  const std::optional<glm::vec2> &uv,
+  const std::optional<glm::vec3> &normal,
+  const std::optional<glm::vec4> &tangent,
+  const std::optional<glm::ivec4> &bones,
+  const std::optional<glm::vec4> &boneWeights
 )
 : position(position),
   uv(uv),
   color(color),
   normal(normal),
-  tangent(tangent) {
-
+  tangent(tangent),
+  bones(bones),
+  boneWeights(boneWeights) {
   updateLength();
 }
 
@@ -32,6 +35,9 @@ void Vertex::updateLength() {
 
   if (tangent)
     length += 4;
+
+  if (hasBones())
+    length += 8;
 }
 
 void Vertex::setPosition(const glm::vec3 &position) {
@@ -42,23 +48,23 @@ glm::vec3 Vertex::getPosition() const {
   return position;
 }
 
-void Vertex::setUv(const optional<glm::vec2> &uv) {
+void Vertex::setUv(const std::optional<glm::vec2> &uv) {
   this->uv = uv;
   updateLength();
 }
-optional<glm::vec2> Vertex::getUv() const {
+std::optional<glm::vec2> Vertex::getUv() const {
   return uv;
 }
 
-void Vertex::setColor(const optional<glm::vec4> &color) {
+void Vertex::setColor(const std::optional<glm::vec4> &color) {
   this->color = color;
   updateLength();
 }
-optional<glm::vec4> Vertex::getColor() const {
+std::optional<glm::vec4> Vertex::getColor() const {
   return color;
 }
 
-void Vertex::setNormal(const optional<glm::vec3> &normal) {
+void Vertex::setNormal(const std::optional<glm::vec3> &normal) {
   if (normal.has_value())
     this->normal = glm::normalize(normal.value());
   else
@@ -66,7 +72,7 @@ void Vertex::setNormal(const optional<glm::vec3> &normal) {
 
   updateLength();
 }
-optional<glm::vec3> Vertex::getNormal() const {
+std::optional<glm::vec3> Vertex::getNormal() const {
   return normal;
 }
 
@@ -82,68 +88,18 @@ std::optional<glm::vec4> Vertex::getTangent() const {
   return tangent;
 }
 
-vector<float> Vertex::flatten() {
-  vector<float> vec;
-
-  vec.push_back(position.x);
-  vec.push_back(position.y);
-  vec.push_back(position.z);
-
-  if (hasColor()) {
-    vec.push_back(color->x);
-    vec.push_back(color->y);
-    vec.push_back(color->z);
-    vec.push_back(color->w);
-  }
-
-  if (hasUv()) {
-    vec.push_back(uv->x);
-    vec.push_back(uv->y);
-  }
-
-  if (hasNormal()) {
-    vec.push_back(normal->x);
-    vec.push_back(normal->y);
-    vec.push_back(normal->z);
-  }
-
-  if (hasTangent()) {
-    vec.push_back(tangent->x);
-    vec.push_back(tangent->y);
-    vec.push_back(tangent->z);
-    vec.push_back(tangent->w);
-  }
-
-  return vec;
+void Vertex::setBones(const std::optional<glm::ivec4> &bones) {
+  this->bones = bones;
+}
+std::optional<glm::ivec4> Vertex::getBones() const {
+  return bones;
 }
 
-vector<float> Vertex::flatten(const vector<Vertex> &vertexes) {
-  vector<float> vec;
-  for (Vertex vertex : vertexes) {
-    vec.push_back(vertex.position.x);
-    vec.push_back(vertex.position.y);
-    vec.push_back(vertex.position.z);
-
-    if (vertex.hasColor()) {
-      vec.push_back(vertex.color->x);
-      vec.push_back(vertex.color->y);
-      vec.push_back(vertex.color->z);
-      vec.push_back(vertex.color->w);
-    }
-
-    if (vertex.hasUv()) {
-      vec.push_back(vertex.uv->x);
-      vec.push_back(vertex.uv->y);
-    }
-
-    if (vertex.hasNormal()) {
-      vec.push_back(vertex.normal->x);
-      vec.push_back(vertex.normal->y);
-      vec.push_back(vertex.normal->z);
-    }
-  }
-
-  return vec;
+void Vertex::setBoneWeights(const std::optional<glm::vec4> &weights) {
+  boneWeights = weights;
+}
+std::optional<glm::vec4> Vertex::setBoneWeights() const {
+  return boneWeights;
 }
 
 bool Vertex::hasColor() const {
@@ -157,6 +113,9 @@ bool Vertex::hasNormal() const {
 }
 bool Vertex::hasTangent() const {
   return tangent.has_value();
+}
+bool Vertex::hasBones() const {
+  return bones.has_value() && boneWeights.has_value();
 }
 
 glm::vec4 Vertex::genTangent(
@@ -195,4 +154,16 @@ glm::vec4 Vertex::genTangent(
   float handedness = glm::dot(glm::cross(N, T), B) < 0.0f ? -1.0f : 1.0f;
 
   return glm::vec4(glm::normalize(T), handedness);
+}
+
+VertexGPU Vertex::toGpu() const {
+  return VertexGPU{
+    position,
+    uv.value_or(glm::vec2{0.0f}),
+    color.value_or(glm::vec4{1.0f}),
+    normal.value_or(glm::vec3{0.0f, 0.0f, 1.0f}),
+    tangent.value_or(glm::vec4{0.0f}),
+    bones.value_or(glm::ivec4{0}),
+    boneWeights.value_or(glm::vec4{0.0f})
+  };
 }

@@ -50,4 +50,5 @@ class Shader {
     void setVec3(const string &name, glm::vec3 vec) noexcept;
     void setVec4(const string &name, glm::vec4 vec) noexcept;
     void setMat4(const string &name, glm::mat4 mat) noexcept;
+    void setMat4Array(const string &name, const std::vector<glm::mat4> &vec);
 };

@@ -150,6 +150,13 @@ void Shader::setVec4(const string &name, glm::vec4 vec) noexcept {
 void Shader::setMat4(const string &name, glm::mat4 mat) noexcept {
   glUniformMatrix4fv(getLocation(name), 1, GL_FALSE, glm::value_ptr(mat));
 }
+void Shader::setMat4Array(
+  const string &name, const std::vector<glm::mat4> &vec
+) {
+  glUniformMatrix4fv(
+    getLocation(name), vec.size(), GL_FALSE, glm::value_ptr(vec[0])
+  );
+}
 
 string Shader::injectDefines(
   const string &src, const std::vector<string> &defines
