@@ -43,6 +43,7 @@ add_executable(renderIO
 	src/Model.cpp
 	src/inputHandler.cpp
 	src/ModelNode.cpp
+	src/ModelImporter.cpp
 )
 
 target_include_directories(renderIO PRIVATE
